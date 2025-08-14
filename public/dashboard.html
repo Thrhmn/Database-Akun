@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dashboard Akun</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background:#f7f7f9; }
+    .mask { font-family: 'password'; letter-spacing: 2px; }
+    .badge-available { background:#28a745; }
+    .badge-sold { background:#dc3545; }
+  </style>
+</head>
+<body class="p-3 p-md-4">
+
+  <div class="container">
+    <h3 class="mb-3">📋 Dashboard Akun (Non-PVA)</h3>
+
+    <div class="row g-2 mb-3">
+      <div class="col-12 col-md-3">
+        <select id="statusFilter" class="form-select">
+          <option value="">Semua Status</option>
+          <option value="Available">Available</option>
+          <option value="Sold">Sold</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-4">
+        <input id="kodeFilter" class="form-control" placeholder="Filter kode..." />
+      </div>
+      <div class="col-12 col-md-3">
+        <button id="refreshBtn" class="btn btn-primary w-100">Muat Ulang</button>
+      </div>
+      <div class="col-12 col-md-2 text-md-end">
+        <span id="countBadge" class="badge text-bg-secondary">0 item</span>
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle bg-white">
+        <thead class="table-dark">
+          <tr>
+            <th style="width:110px;">Kode</th>
+            <th>Email</th>
+            <th style="width:160px;">Password</th>
+            <th style="width:110px;">Status</th>
+            <th>Catatan</th>
+            <th style="width:110px;">Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="6" class="text-center py-4">Memuat data…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    // ====== KONFIGURASI ======
+    // Ganti dua konstanta di bawah ini dengan milikmu:
+    const APP_URL = 'https://script.google.com/macros/s/AKfycbzXvZM2Fu2b_ZdcEspQaqyTXkI_QPRcXDXo4ueqtp4lUTEWd0HptV4sVYPhUBjCafnk4A/exec';     // contoh: https://script.google.com/macros/s/AKfyc.../exec
+    const SECRET  = 'Anyway009';           // sama dengan SECRET di Script Properties
+
+    const statusEl = document.getElementById('statusFilter');
+    const kodeEl   = document.getElementById('kodeFilter');
+    const tbody    = document.getElementById('tbody');
+    const refresh  = document.getElementById('refreshBtn');
+    const countBd  = document.getElementById('countBadge');
+
+    function qs(params) {
+      const usp = new URLSearchParams(params);
+      return usp.toString();
+    }
+
+    async function fetchList(masked = true) {
+      const params = {
+        key: SECRET,
+        status: statusEl.value || '',
+        kode: (kodeEl.value || '').trim(),
+        reveal: masked ? '0' : '1'
+      };
+      const url = APP_URL + '?' + qs(params);
+      const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+      const json = await res.json();
+      if (json.error) throw new Error(json.error);
+      return json.data || [];
+    }
+
+    function renderRows(rows) {
+      tbody.innerHTML = '';
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4">Tidak ada data.</td></tr>';
+        countBd.textContent = '0 item';
+        return;
+      }
+      countBd.textContent = rows.length + ' item';
+
+      for (const r of rows) {
+        const statusBadge = r.status === 'Available'
+          ? '<span class="badge badge-available">Available</span>'
+          : '<span class="badge badge-sold">Sold</span>';
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><code>${r.kode}</code></td>
+          <td>${r.email}</td>
+          <td>
+            <span class="${r.password === '••••••••' ? 'mask' : ''}" data-kode="${r.kode}" data-pw="${r.password}">
+              ${r.password}
+            </span>
+          </td>
+          <td>${statusBadge}</td>
+          <td>${r.catatan || ''}</td>
+          <td>
+            <button class="btn btn-sm btn-outline-secondary reveal-btn" data-kode="${r.kode}">Reveal</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      // Pasang handler tombol Reveal
+      document.querySelectorAll('.reveal-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const kode = btn.getAttribute('data-kode');
+          try {
+            btn.disabled = true;
+            btn.textContent = '...';
+            // Panggil endpoint khusus 1 baris: reveal=1 & revealKode=kode
+            const url = APP_URL + '?' + qs({
+              key: SECRET,
+              reveal: '1',
+              revealKode: kode
+            });
+            const res = await fetch(url, { cache: 'no-store' });
+            const json = await res.json();
+            const item = (json.data || []).find(x => (x.kode || '').toLowerCase() === kode.toLowerCase());
+            if (item) {
+              // Update cell password utk baris tsb
+              const span = tbody.querySelector(`span[data-kode="${kode}"]`);
+              if (span) {
+                span.textContent = item.password;
+                span.classList.remove('mask');
+              }
+            }
+          } catch (err) {
+            alert('Gagal reveal password: ' + err.message);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = 'Reveal';
+          }
+        });
+      });
+    }
+
+    async function loadMasked() {
+      try {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4">Memuat data…</td></tr>';
+        const rows = await fetchList(true); // masked
+        renderRows(rows);
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-danger text-center py-4">Error: ${e.message}</td></tr>`;
+      }
+    }
+
+    // events
+    refresh.addEventListener('click', loadMasked);
+    statusEl.addEventListener('change', loadMasked);
+    kodeEl.addEventListener('input', () => {
+      // debounce ringan
+      if (window._t) clearTimeout(window._t);
+      window._t = setTimeout(loadMasked, 250);
+    });
+
+    // first load
+    loadMasked();
+  </script>
+</body>
+</html>
